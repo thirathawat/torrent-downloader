@@ -1,0 +1,4 @@
+/torrent-downloader
+/coverage.txt
+*.part
+.DS_Store
