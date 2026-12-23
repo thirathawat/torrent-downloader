@@ -1,4 +1,5 @@
-// Package peer downloads pieces from other clients that share a torrent.
+// Package peer downloads pieces, and the description of a torrent, from other clients that
+// share the torrent.
 package peer
 
 import (
@@ -54,6 +55,17 @@ type Conn struct {
 // Dial connects to the peer at address, which must share the torrent with infoHash and
 // pieceCount pieces. Canceling ctx closes the connection, also after Dial returns.
 func Dial(ctx context.Context, address netip.AddrPort, infoHash metainfo.Hash, id ID, pieceCount int) (*Conn, error) {
+	c, err := dial(ctx, address, infoHash, id, noFeatures)
+	if err != nil {
+		return nil, err
+	}
+	c.pieceCount = pieceCount
+	c.bitfield = make([]byte, (pieceCount+7)/8)
+	return c, nil
+}
+
+// dial returns a connection that doesn't know the pieces of the torrent.
+func dial(ctx context.Context, address netip.AddrPort, infoHash metainfo.Hash, id ID, needed features) (*Conn, error) {
 	dialer := net.Dialer{Timeout: dialTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address.String())
 	if err != nil {
@@ -65,22 +77,20 @@ func Dial(ctx context.Context, address netip.AddrPort, infoHash metainfo.Hash, i
 		stopWatching: context.AfterFunc(ctx, func() { conn.Close() }),
 		blockTimeout: defaultBlockTimeout,
 		idleTimeout:  defaultIdleTimeout,
-		pieceCount:   pieceCount,
-		bitfield:     make([]byte, (pieceCount+7)/8),
 		isChoked:     true,
 	}
-	if err := c.handshake(infoHash, id); err != nil {
+	if err := c.handshake(infoHash, id, needed); err != nil {
 		c.Close()
 		return nil, fmt.Errorf("handshake: %w", err)
 	}
 	return c, nil
 }
 
-func (c *Conn) handshake(infoHash metainfo.Hash, id ID) error {
+func (c *Conn) handshake(infoHash metainfo.Hash, id ID, needed features) error {
 	if err := c.conn.SetDeadline(time.Now().Add(dialTimeout)); err != nil {
 		return err
 	}
-	return exchangeHandshakes(c.conn, infoHash, id)
+	return exchangeHandshakes(c.conn, infoHash, id, needed)
 }
 
 // Close closes the connection.

@@ -25,17 +25,20 @@ func showProgress(ctx context.Context, terminal io.Writer, current func() downlo
 	for {
 		progress := current()
 		meter.add(time.Now(), progress.Done)
-		if _, err := fmt.Fprint(terminal, clearLine, formatProgress(progress, meter.speed())); err != nil {
-			return // The download doesn't depend on the terminal.
-		}
+		showStatus(terminal, formatProgress(progress, meter.speed()))
 		select {
 		case <-ticker.C:
 		case <-ctx.Done():
-			// An error has the same reason as above.
-			_, _ = io.WriteString(terminal, clearLine) //nolint:errcheck // See above.
+			showStatus(terminal, "")
 			return
 		}
 	}
+}
+
+// showStatus replaces the status line with text.
+func showStatus(terminal io.Writer, text string) {
+	// The download doesn't depend on the terminal.
+	_, _ = io.WriteString(terminal, clearLine+text) //nolint:errcheck // See above.
 }
 
 func formatProgress(progress download.Progress, bytesPerSecond float64) string {

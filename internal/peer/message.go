@@ -21,6 +21,7 @@ const (
 	messageBitfield   messageID = 5
 	messageRequest    messageID = 6
 	messagePiece      messageID = 7
+	messageExtended   messageID = 20
 )
 
 type message struct {

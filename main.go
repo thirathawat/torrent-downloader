@@ -23,9 +23,10 @@ import (
 	"github.com/thirathawat/torrent-downloader/internal/storage"
 )
 
-const usage = `Usage: torrent-downloader [OPTIONS] FILE
+const usage = `Usage: torrent-downloader [OPTIONS] FILE|MAGNET
 
-Download the files of a torrent. FILE is a torrent file.
+Download the files of a torrent. FILE is a torrent file, and MAGNET is a magnet
+link. To continue a download, run the same command again.
 
 Options:
 `
@@ -93,7 +94,7 @@ func parseConfig(args []string, output io.Writer) (config, error) {
 
 // run lists or downloads the files of the torrent. It shows the progress in terminal.
 func run(ctx context.Context, cfg config, stdout, terminal io.Writer) error {
-	torrent, err := readTorrent(cfg.source)
+	torrent, err := loadTorrent(ctx, cfg.source, terminal)
 	if err != nil {
 		return err
 	}
@@ -142,6 +143,24 @@ func downloadPieces(ctx context.Context, current *download.Download, terminal io
 	defer stop()
 	display.Go(func() { showProgress(progressContext, terminal, current.Progress) })
 	return current.Run(ctx)
+}
+
+// loadTorrent reads a torrent file, or gets the description of a magnet link from peers.
+func loadTorrent(ctx context.Context, source string, terminal io.Writer) (metainfo.Torrent, error) {
+	if !metainfo.IsMagnet(source) {
+		return readTorrent(source)
+	}
+	magnet, err := metainfo.ParseMagnet(source)
+	if err != nil {
+		return metainfo.Torrent{}, err
+	}
+	showStatus(terminal, "Getting the list of files from peers")
+	defer showStatus(terminal, "")
+	info, err := download.FetchInfo(ctx, magnet, peer.NewID())
+	if err != nil {
+		return metainfo.Torrent{}, err
+	}
+	return metainfo.Torrent{Info: info, Trackers: magnet.Trackers}, nil
 }
 
 func readTorrent(file string) (metainfo.Torrent, error) {

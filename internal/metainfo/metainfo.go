@@ -1,4 +1,5 @@
-// Package metainfo describes what a torrent shares, and reads that from torrent files.
+// Package metainfo describes what a torrent shares, and reads that from torrent files. It
+// also reads magnet links, which only identify a torrent.
 package metainfo
 
 import (

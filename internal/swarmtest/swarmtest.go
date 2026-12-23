@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -27,6 +28,7 @@ const (
 	messageBitfield   = 5
 	messageRequest    = 6
 	messagePiece      = 7
+	messageExtended   = 20
 )
 
 // Torrent is a torrent with a single file.
@@ -58,7 +60,18 @@ func NewTorrent(t *testing.T, content string, pieceLength int) Torrent {
 	return Torrent{Info: info, EncodedInfo: encoded, Content: content}
 }
 
-// Peer shares pieces of a torrent.
+// NewTorrentWithInfo returns a torrent that has only its hash and an info dictionary,
+// which can be invalid.
+func NewTorrentWithInfo(t *testing.T, info map[string]any) Torrent {
+	t.Helper()
+	encoded, err := bencode.Encode(info)
+	if err != nil {
+		t.Fatalf("Encode() error = %v", err)
+	}
+	return Torrent{Info: metainfo.Info{Hash: sha1.Sum(encoded)}, EncodedInfo: encoded}
+}
+
+// Peer shares pieces of a torrent, and its info dictionary.
 type Peer struct {
 	Torrent Torrent
 	// Pieces are the indexes of the pieces that the peer has. Nil means all.
@@ -113,6 +126,8 @@ func (p Peer) serve(conn net.Conn) error {
 		}
 		var reply []byte
 		switch id {
+		case messageExtended:
+			reply, err = p.replyExtended(payload)
 		case messageInterested:
 			reply = Message(messageUnchoke, nil)
 		case messageRequest:
@@ -130,6 +145,23 @@ func (p Peer) serve(conn net.Conn) error {
 			return err
 		}
 	}
+}
+
+// replyExtended sends the info dictionary, which must fit in one block.
+func (p Peer) replyExtended(payload []byte) ([]byte, error) {
+	const handshakeType, requestType = 0, 3
+	switch payload[0] {
+	case handshakeType:
+		handshake, err := bencode.Encode(map[string]any{
+			"m": map[string]any{"ut_metadata": requestType}, "metadata_size": len(p.Torrent.EncodedInfo),
+		})
+		return Message(messageExtended, append([]byte{handshakeType}, handshake...)), err
+	case requestType:
+		header, err := bencode.Encode(map[string]any{"msg_type": 1, "piece": 0})
+		// The client accepts blocks as type 1.
+		return Message(messageExtended, slices.Concat([]byte{1}, header, p.Torrent.EncodedInfo)), err
+	}
+	return nil, fmt.Errorf("extended message has the type %d", payload[0])
 }
 
 func (p Peer) bitfield() []byte {

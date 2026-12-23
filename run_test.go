@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,31 @@ func TestRunDownloadsATorrent(t *testing.T) {
 	}
 	if after := len(tracker.Events()); after != requests {
 		t.Errorf("run() again sent %d requests to the tracker, want none", after-requests)
+	}
+}
+
+func TestRunWithAMagnetLink(t *testing.T) {
+	torrent := swarmtest.NewTorrent(t, strings.Repeat("0123456789", 10_000), 1<<15)
+	tracker := swarmtest.StartTracker(t, swarmtest.Peer{Torrent: torrent}.Start(t))
+	cfg := config{
+		dir:    t.TempDir(),
+		source: "magnet:?xt=urn:btih:" + torrent.Info.Hash.String() + "&tr=" + url.QueryEscape(tracker.URL),
+		list:   true,
+	}
+	var stdout bytes.Buffer
+	if err := run(t.Context(), cfg, &stdout, &bytes.Buffer{}); err != nil {
+		t.Fatalf("run() with -list: error = %v", err)
+	}
+	if want := "100000\ttest.bin\n"; stdout.String() != want {
+		t.Errorf("run() with -list printed %q, want %q", stdout.String(), want)
+	}
+
+	cfg.list = false
+	if err := run(t.Context(), cfg, &stdout, &bytes.Buffer{}); err != nil {
+		t.Fatalf("run() error = %v", err)
+	}
+	if content, err := os.ReadFile(filepath.Join(cfg.dir, "test.bin")); err != nil || string(content) != torrent.Content {
+		t.Errorf("ReadFile() = %d bytes, %v, want the content of the torrent", len(content), err)
 	}
 }
 

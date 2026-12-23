@@ -68,7 +68,7 @@ func handshakeText(hash metainfo.Hash) string {
 	return "\x13BitTorrent protocol" + strings.Repeat("\x00", 8) + string(hash[:]) + "-XX0000-remote-peer!"
 }
 
-func dial(t *testing.T, address netip.AddrPort, pieceCount int) *Conn {
+func connect(t *testing.T, address netip.AddrPort, pieceCount int) *Conn {
 	t.Helper()
 	conn, err := Dial(t.Context(), address, infoHash, localID, pieceCount)
 	if err != nil {
@@ -175,7 +175,7 @@ func TestDialExchangesHandshakes(t *testing.T) {
 		received <- string(handshake)
 		return write(conn, handshakeText(infoHash))
 	})
-	dial(t, address, 1)
+	connect(t, address, 1)
 
 	want := "\x13BitTorrent protocol" + strings.Repeat("\x00", 8) + string(infoHash[:]) + string(localID[:])
 	if handshake := <-received; handshake != want {
@@ -213,7 +213,7 @@ func TestWaitForPieces(t *testing.T) {
 			waitForClose(conn),
 		)
 	})
-	conn := dial(t, address, 10)
+	conn := connect(t, address, 10)
 	if conn.Has(0) {
 		t.Error("Has(0) = true before the first message, want false")
 	}
@@ -256,7 +256,7 @@ func TestWaitForPiecesRejectsInvalidMessages(t *testing.T) {
 	for name, message := range tests {
 		t.Run(name, func(t *testing.T) {
 			address := startSharingPeer(t, func(conn net.Conn) error { return write(conn, message) })
-			if err := dial(t, address, 10).WaitForPieces(); err == nil {
+			if err := connect(t, address, 10).WaitForPieces(); err == nil {
 				t.Error("WaitForPieces() error = nil, want an error")
 			}
 		})
@@ -267,7 +267,7 @@ func TestWaitForPiecesLimitsTheMessageSize(t *testing.T) {
 	address := startSharingPeer(t, func(conn net.Conn) error {
 		return errors.Join(write(conn, uint32Text(maxMessageSize+1)), waitForClose(conn))
 	})
-	conn := dial(t, address, 1)
+	conn := connect(t, address, 1)
 	conn.idleTimeout = time.Second
 	err := conn.WaitForPieces()
 	conn.Close()
@@ -280,7 +280,7 @@ func TestWaitForPiecesKeepsTheConnectionAlive(t *testing.T) {
 	address := startSharingPeer(t, func(conn net.Conn) error {
 		return errors.Join(expect(conn, "\x00\x00\x00\x00"), write(conn, messageText(4, uint32Text(0))))
 	})
-	conn := dial(t, address, 1)
+	conn := connect(t, address, 1)
 	conn.idleTimeout = time.Second
 	err := conn.WaitForPieces()
 	conn.Close()
@@ -303,7 +303,7 @@ func TestWaitForPiecesGivesUp(t *testing.T) {
 		}
 		return nil
 	})
-	conn := dial(t, address, 1)
+	conn := connect(t, address, 1)
 	if err := conn.WaitForPieces(); err != nil {
 		t.Fatalf("WaitForPieces() error = %v", err)
 	}
@@ -340,7 +340,7 @@ func TestDownloadPiece(t *testing.T) {
 			blockText(4, blockSize, content[blockSize:2*blockSize]),
 		)
 	})
-	conn := dial(t, address, 8)
+	conn := connect(t, address, 8)
 	downloaded, err := conn.DownloadPiece(metainfo.Piece{Index: 4, Length: len(content)})
 	if err != nil {
 		t.Fatalf("DownloadPiece() error = %v", err)
@@ -381,7 +381,7 @@ func TestDownloadPieceLimitsPendingRequests(t *testing.T) {
 		}
 		return nil
 	})
-	downloaded, err := dial(t, address, 1).DownloadPiece(metainfo.Piece{Length: len(content)})
+	downloaded, err := connect(t, address, 1).DownloadPiece(metainfo.Piece{Length: len(content)})
 	if err != nil {
 		t.Fatalf("DownloadPiece() error = %v", err)
 	}
@@ -423,7 +423,7 @@ func TestDownloadPieceContinuesAfterChoke(t *testing.T) {
 		}
 		return nil
 	})
-	downloaded, err := dial(t, address, 1).DownloadPiece(metainfo.Piece{Length: len(content)})
+	downloaded, err := connect(t, address, 1).DownloadPiece(metainfo.Piece{Length: len(content)})
 	if err != nil {
 		t.Fatalf("DownloadPiece() error = %v", err)
 	}
@@ -446,7 +446,7 @@ func TestDownloadPieceFromASlowPeer(t *testing.T) {
 		}
 		return waitForClose(conn)
 	})
-	conn := dial(t, address, 1)
+	conn := connect(t, address, 1)
 	// The piece takes longer than both, but each block is in time.
 	conn.blockTimeout, conn.idleTimeout = 200*time.Millisecond, 200*time.Millisecond
 	_, err := conn.DownloadPiece(metainfo.Piece{Length: len(content)})
@@ -474,7 +474,7 @@ func TestDownloadPieceRejectsInvalidBlocks(t *testing.T) {
 				}
 				return write(conn, message)
 			})
-			if _, err := dial(t, address, 1).DownloadPiece(metainfo.Piece{Length: 10}); err == nil {
+			if _, err := connect(t, address, 1).DownloadPiece(metainfo.Piece{Length: 10}); err == nil {
 				t.Error("DownloadPiece() error = nil, want an error")
 			}
 		})
@@ -499,7 +499,7 @@ func TestDownloadPieceGivesUp(t *testing.T) {
 			address := startSharingPeer(t, func(conn net.Conn) error {
 				return errors.Join(write(conn, test.messages), waitForClose(conn))
 			})
-			conn := dial(t, address, 1)
+			conn := connect(t, address, 1)
 			conn.blockTimeout, conn.idleTimeout = test.blockTimeout, test.idleTimeout
 			_, err := conn.DownloadPiece(metainfo.Piece{Length: 10})
 			conn.Close()
@@ -521,7 +521,7 @@ func TestDownloadPieceGivesUpWithoutProgress(t *testing.T) {
 		}
 		return nil
 	})
-	conn := dial(t, address, 1)
+	conn := connect(t, address, 1)
 	conn.idleTimeout = 50 * time.Millisecond
 	_, err := conn.DownloadPiece(metainfo.Piece{Length: 2 * blockSize})
 	conn.Close()

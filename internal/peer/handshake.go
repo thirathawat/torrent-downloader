@@ -2,6 +2,7 @@ package peer
 
 import (
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"io"
 
@@ -12,6 +13,15 @@ const (
 	protocolName  = "\x13BitTorrent protocol"
 	reservedSize  = 8
 	handshakeSize = len(protocolName) + reservedSize + len(metainfo.Hash{}) + len(ID{})
+)
+
+// features are the reserved bytes, in which a peer sets a bit for each feature that it
+// supports.
+type features uint64
+
+const (
+	noFeatures        features = 0
+	extensionProtocol features = 1 << 20
 )
 
 // idPrefix names the program and its version, in the form that most clients use.
@@ -28,11 +38,12 @@ func NewID() ID {
 	return id
 }
 
-// exchangeHandshakes checks that the peer shares the torrent with infoHash.
-func exchangeHandshakes(conn io.ReadWriter, infoHash metainfo.Hash, id ID) error {
+// exchangeHandshakes checks that the peer shares the torrent with infoHash, and that it
+// supports the needed features.
+func exchangeHandshakes(conn io.ReadWriter, infoHash metainfo.Hash, id ID, needed features) error {
 	local := make([]byte, 0, handshakeSize)
 	local = append(local, protocolName...)
-	local = append(local, make([]byte, reservedSize)...)
+	local = binary.BigEndian.AppendUint64(local, uint64(needed))
 	local = append(local, infoHash[:]...)
 	local = append(local, id[:]...)
 	if _, err := conn.Write(local); err != nil {
@@ -48,6 +59,9 @@ func exchangeHandshakes(conn io.ReadWriter, infoHash metainfo.Hash, id ID) error
 	}
 	if metainfo.Hash(remote[len(protocolName)+reservedSize:]) != infoHash {
 		return errors.New("peer shares another torrent")
+	}
+	if supported := features(binary.BigEndian.Uint64(remote[len(protocolName):])); supported&needed != needed {
+		return errors.New("peer doesn't support the needed features")
 	}
 	return nil
 }
