@@ -128,19 +128,25 @@ func TestRunWithoutMissingPieces(t *testing.T) {
 func TestRunDropsPeersWithWrongContent(t *testing.T) {
 	torrent := newTorrent(t)
 	var wrongBlocks atomic.Int32
-	wrong := swarmtest.Peer{Torrent: torrent, Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
-		wrongBlocks.Add(1)
-		block := peer.Block(index, begin, length)
-		block[len(block)-1]++
-		return block, nil
-	}}
+	wrong := swarmtest.Peer{
+		Torrent: torrent,
+		Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
+			wrongBlocks.Add(1)
+			block := peer.Block(index, begin, length)
+			block[len(block)-1]++
+			return block, nil
+		},
+	}
 	// Only the other peer can complete the download, after the first had its chance.
-	right := swarmtest.Peer{Torrent: torrent, Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
-		for wrongBlocks.Load() == 0 {
-			time.Sleep(time.Millisecond)
-		}
-		return peer.Block(index, begin, length), nil
-	}}
+	right := swarmtest.Peer{
+		Torrent: torrent,
+		Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
+			for wrongBlocks.Load() == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			return peer.Block(index, begin, length), nil
+		},
+	}
 	download, path := newDownload(t, torrent, swarmtest.StartTracker(t, wrong.Start(t), right.Start(t)))
 	if err := run(t, download); err != nil {
 		t.Fatalf("Run() error = %v", err)
@@ -154,12 +160,15 @@ func TestRunDropsPeersWithWrongContent(t *testing.T) {
 func TestRunConnectsAgain(t *testing.T) {
 	torrent := newTorrent(t)
 	var requests atomic.Int32
-	address := swarmtest.Peer{Torrent: torrent, Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
-		if requests.Add(1)%4 == 0 {
-			return nil, io.EOF
-		}
-		return peer.Block(index, begin, length), nil
-	}}.Start(t)
+	address := swarmtest.Peer{
+		Torrent: torrent,
+		Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
+			if requests.Add(1)%4 == 0 {
+				return nil, io.EOF
+			}
+			return peer.Block(index, begin, length), nil
+		},
+	}.Start(t)
 	download, path := newDownload(t, torrent, swarmtest.StartTracker(t, address))
 	if err := run(t, download); err != nil {
 		t.Fatalf("Run() error = %v", err)
@@ -170,16 +179,22 @@ func TestRunConnectsAgain(t *testing.T) {
 func TestRunReplacesStalledPeers(t *testing.T) {
 	torrent := newTorrent(t)
 	stalled := make(chan struct{}, 10)
-	slow := swarmtest.Peer{Torrent: torrent, Reply: func(swarmtest.Peer, int, int, int) ([]byte, error) {
-		stalled <- struct{}{}
-		return nil, nil
-	}}
-	fast := swarmtest.Peer{Torrent: torrent, Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
-		if len(stalled) == 0 {
-			stalled <- <-stalled
-		}
-		return peer.Block(index, begin, length), nil
-	}}
+	slow := swarmtest.Peer{
+		Torrent: torrent,
+		Reply: func(swarmtest.Peer, int, int, int) ([]byte, error) {
+			stalled <- struct{}{}
+			return nil, nil
+		},
+	}
+	fast := swarmtest.Peer{
+		Torrent: torrent,
+		Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
+			if len(stalled) == 0 {
+				stalled <- <-stalled
+			}
+			return peer.Block(index, begin, length), nil
+		},
+	}
 	download, path := newDownload(t, torrent, swarmtest.StartTracker(t, slow.Start(t), fast.Start(t)))
 	download.pieces.patience = time.Millisecond
 	if err := run(t, download); err != nil {
@@ -212,10 +227,13 @@ func TestRunNeedsATracker(t *testing.T) {
 func TestRunStopsWhenCanceled(t *testing.T) {
 	torrent := newTorrent(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	address := swarmtest.Peer{Torrent: torrent, Reply: func(swarmtest.Peer, int, int, int) ([]byte, error) {
-		cancel()
-		return nil, nil
-	}}.Start(t)
+	address := swarmtest.Peer{
+		Torrent: torrent,
+		Reply: func(swarmtest.Peer, int, int, int) ([]byte, error) {
+			cancel()
+			return nil, nil
+		},
+	}.Start(t)
 	tracker := swarmtest.StartTracker(t, address)
 	download, _ := newDownload(t, torrent, tracker)
 	if err := download.Run(ctx); !errors.Is(err, context.Canceled) {

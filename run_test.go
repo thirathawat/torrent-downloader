@@ -84,13 +84,17 @@ func TestRunContinuesAfterInterrupt(t *testing.T) {
 	torrent := swarmtest.NewTorrent(t, strings.Repeat("0123456789", 10_000), 1<<15)
 	ctx, interrupt := context.WithCancel(t.Context())
 	defer interrupt()
-	first := swarmtest.Peer{Torrent: torrent, Pieces: []int{0, 1}, Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
-		if index == 1 {
-			interrupt()
-			return nil, nil
-		}
-		return peer.Block(index, begin, length), nil
-	}}
+	first := swarmtest.Peer{
+		Torrent: torrent,
+		Pieces:  []int{0, 1},
+		Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
+			if index == 1 {
+				interrupt()
+				return nil, nil
+			}
+			return peer.Block(index, begin, length), nil
+		},
+	}
 	dir := t.TempDir()
 	cfg := config{dir: dir, source: writeSwarmTorrent(t, torrent, swarmtest.StartTracker(t, first.Start(t)))}
 	if err := run(ctx, cfg, &bytes.Buffer{}, &bytes.Buffer{}); !errors.Is(err, context.Canceled) {
@@ -113,12 +117,15 @@ func TestRunContinuesAfterInterrupt(t *testing.T) {
 func TestRunDownloadsOnlyMissingPieces(t *testing.T) {
 	const pieceLength = 1 << 15
 	torrent := swarmtest.NewTorrent(t, strings.Repeat("0123456789", 10_000), pieceLength)
-	seeder := swarmtest.Peer{Torrent: torrent, Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
-		if index < 2 {
-			t.Errorf("run() requested piece %d, which was already there", index)
-		}
-		return peer.Block(index, begin, length), nil
-	}}
+	seeder := swarmtest.Peer{
+		Torrent: torrent,
+		Reply: func(peer swarmtest.Peer, index, begin, length int) ([]byte, error) {
+			if index < 2 {
+				t.Errorf("run() requested piece %d, which was already there", index)
+			}
+			return peer.Block(index, begin, length), nil
+		},
+	}
 	cfg := config{dir: t.TempDir(), source: writeSwarmTorrent(t, torrent, swarmtest.StartTracker(t, seeder.Start(t)))}
 	path := filepath.Join(cfg.dir, "test.bin")
 	if err := os.WriteFile(path+".part", []byte(torrent.Content[:2*pieceLength]), 0o600); err != nil {
